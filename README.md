@@ -19,6 +19,11 @@ get plain dart you own.
 
 ## status
 
-early. the schema and validator are done and tested; the generator is the
-active work. this is a long build, and the design doc says so rather than
+early. the schema, the validator and the generator are done and tested:
+the counter example generates end to end and passes `flutter analyze` with
+zero issues, which is the bar - generated code has to lint like handwritten
+code. next is the serverpod backend lane, then motion, then the editor
+itself. this is a long build, and the design doc says so rather than
 promising a date.
+
+run `scripts/verify_example.sh` to check everything (needs dart + flutter).
