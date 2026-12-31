@@ -1,0 +1,246 @@
+import 'package:loom_schema/loom_schema.dart';
+import 'package:test/test.dart';
+
+Map<String, Object?> counterProject() => {
+      'name': 'counter',
+      'initialScreen': 'home',
+      'screens': [
+        {
+          'id': 'home',
+          'title': 'home',
+          'state': [
+            {'name': 'count', 'type': 'integer', 'initial': 0},
+          ],
+          'root': {
+            'type': 'column',
+            'id': 'c1',
+            'gap': 12,
+            'children': [
+              {'type': 'text', 'id': 't1', 'text': {'bind': 'count'}},
+              {
+                'type': 'button',
+                'id': 'b1',
+                'label': 'add',
+                'onTap': [
+                  {'type': 'increment', 'state': 'count', 'by': 1},
+                ],
+              },
+              {
+                'type': 'button',
+                'id': 'b2',
+                'label': 'settings',
+                'onTap': [
+                  {'type': 'navigate', 'flow': 'toSettings'},
+                ],
+              },
+            ],
+          },
+        },
+        {
+          'id': 'settings',
+          'root': {'type': 'text', 'id': 't2', 'text': 'settings'},
+        },
+      ],
+      'flows': [
+        {
+          'id': 'toSettings',
+          'from': 'home',
+          'to': 'settings',
+          'transition': {'kind': 'slideLeft', 'durationMs': 250},
+        },
+      ],
+    };
+
+List<String> paths(ParseResult r) => r.issues.map((i) => i.path).toList();
+
+void main() {
+  test('a valid project parses with no issues', () {
+    final r = parseProject(counterProject());
+    expect(r.issues, isEmpty);
+    expect(r.ok, isTrue);
+    expect(r.project!.screens, hasLength(2));
+    expect(r.project!.flows.single.transition.kind, TransitionKind.slideLeft);
+  });
+
+  test('non-object input is reported, not thrown', () {
+    final r = parseProject('nope');
+    expect(r.ok, isFalse);
+    expect(r.issues.single.path, '');
+  });
+
+  test('missing required fields are located precisely', () {
+    final j = counterProject();
+    (j['screens'] as List)[0] = {'title': 'x', 'root': {'type': 'text', 'id': 'a', 'text': 'hi'}};
+    final r = parseProject(j);
+    expect(paths(r), contains('/screens/0/id'));
+  });
+
+  test('unknown widget type names the path', () {
+    final j = counterProject();
+    ((j['screens'] as List)[0] as Map)['root'] = {'type': 'carousel', 'id': 'z'};
+    final r = parseProject(j);
+    expect(r.issues.single.path, '/screens/0/root/type');
+    expect(r.issues.single.message, contains('carousel'));
+  });
+
+  test('binding an undeclared state is an error', () {
+    final j = counterProject();
+    final col = ((j['screens'] as List)[0] as Map)['root'] as Map;
+    ((col['children'] as List)[0] as Map)['text'] = {'bind': 'nothere'};
+    final r = parseProject(j);
+    expect(r.issues.map((i) => i.message), contains('unknown state "nothere"'));
+  });
+
+  test('state initial value must match its declared type', () {
+    final j = counterProject();
+    (((j['screens'] as List)[0] as Map)['state'] as List)[0] = {
+      'name': 'count',
+      'type': 'integer',
+      'initial': 'zero',
+    };
+    final r = parseProject(j);
+    expect(paths(r), contains('/screens/0/state/0/initial'));
+  });
+
+  test('cannot increment a string or toggle an integer', () {
+    final j = counterProject();
+    final s = (j['screens'] as List)[0] as Map;
+    (s['state'] as List).add({'name': 'label', 'type': 'string', 'initial': 'a'});
+    final col = s['root'] as Map;
+    ((col['children'] as List)[1] as Map)['onTap'] = [
+      {'type': 'increment', 'state': 'label'},
+      {'type': 'toggle', 'state': 'count'},
+    ];
+    final msgs = parseProject(j).issues.map((i) => i.message).toList();
+    expect(msgs, contains('cannot increment string state "label"'));
+    expect(msgs, contains('cannot toggle integer state "count"'));
+  });
+
+  test('integer state rejects a fractional step', () {
+    final j = counterProject();
+    final col = ((j['screens'] as List)[0] as Map)['root'] as Map;
+    ((col['children'] as List)[1] as Map)['onTap'] = [
+      {'type': 'increment', 'state': 'count', 'by': 0.5},
+    ];
+    expect(parseProject(j).issues.single.message, contains('integer step'));
+  });
+
+  test('navigating a flow that does not exist is an error', () {
+    final j = counterProject();
+    final col = ((j['screens'] as List)[0] as Map)['root'] as Map;
+    ((col['children'] as List)[2] as Map)['onTap'] = [
+      {'type': 'navigate', 'flow': 'ghost'},
+    ];
+    final msgs = parseProject(j).issues.map((i) => i.message);
+    expect(msgs, contains('no flow with id "ghost"'));
+  });
+
+  test('a flow can only be triggered from the screen it starts at', () {
+    final j = counterProject();
+    (j['screens'] as List)[1] = {
+      'id': 'settings',
+      'root': {
+        'type': 'button',
+        'id': 'bx',
+        'label': 'go',
+        'onTap': [
+          {'type': 'navigate', 'flow': 'toSettings'},
+        ],
+      },
+    };
+    final msgs = parseProject(j).issues.map((i) => i.message).join('|');
+    expect(msgs, contains('starts at "home", not this screen ("settings")'));
+  });
+
+  test('dangling flow endpoints are reported on the right field', () {
+    final j = counterProject();
+    ((j['flows'] as List)[0] as Map)['to'] = 'nowhere';
+    expect(paths(parseProject(j)), contains('/flows/0/to'));
+  });
+
+  test('an unreachable screen is flagged', () {
+    final j = counterProject();
+    (j['screens'] as List).add({
+      'id': 'island',
+      'root': {'type': 'text', 'id': 'ti', 'text': 'lost'},
+    });
+    final r = parseProject(j);
+    expect(r.issues.single.path, '/screens/2');
+    expect(r.issues.single.message, contains('unreachable'));
+  });
+
+  test('duplicate node ids on one screen are caught', () {
+    final j = counterProject();
+    final col = ((j['screens'] as List)[0] as Map)['root'] as Map;
+    ((col['children'] as List)[1] as Map)['id'] = 't1';
+    expect(parseProject(j).issues.map((i) => i.message),
+        contains('duplicate node id "t1"'));
+  });
+
+  test('the same node id on different screens is fine', () {
+    final j = counterProject();
+    ((j['screens'] as List)[1] as Map)['root'] = {
+      'type': 'text',
+      'id': 't1',
+      'text': 'ok',
+    };
+    expect(parseProject(j).issues, isEmpty);
+  });
+
+  test('bad transition kind, curve and duration all report', () {
+    final j = counterProject();
+    ((j['flows'] as List)[0] as Map)['transition'] = {
+      'kind': 'explode',
+    };
+    expect(paths(parseProject(j)), contains('/flows/0/transition/kind'));
+
+    final k = counterProject();
+    ((k['flows'] as List)[0] as Map)['transition'] = {
+      'kind': 'fade',
+      'curve': 'wobble',
+      'durationMs': 99999,
+    };
+    final p = paths(parseProject(k));
+    expect(p, contains('/flows/0/transition/curve'));
+    expect(p, contains('/flows/0/transition/durationMs'));
+  });
+
+  test('a malformed screen does not cascade into a bogus missing-screen error', () {
+    // regression: a screen whose root failed to parse used to be dropped,
+    // which then made cross-reference checks claim the screen did not exist.
+    final r = parseProject({
+      'name': 'c',
+      'initialScreen': 'home',
+      'screens': [
+        {'id': 'home', 'root': {'type': 'carousel', 'id': 'z'}},
+      ],
+    });
+    expect(r.issues.single.message, contains('unknown widget type'));
+  });
+
+  test('several structural problems are all collected together', () {
+    final j = counterProject();
+    ((j['screens'] as List)[0] as Map)['root'] = {'type': 'nope', 'id': 'q'};
+    ((j['screens'] as List)[1] as Map)['root'] = {'type': 'alsonope', 'id': 'r'};
+    expect(parseProject(j).issues.length, 2);
+  });
+
+  test('reference errors are collected together once the structure is sound', () {
+    final j = counterProject();
+    ((j['flows'] as List)[0] as Map)['to'] = 'nowhere';
+    (j['screens'] as List).add({
+      'id': 'island',
+      'root': {'type': 'text', 'id': 'ti', 'text': 'lost'},
+    });
+    expect(parseProject(j).issues.length, greaterThan(1));
+  });
+
+  test('structural errors are reported before reference errors', () {
+    // documented tradeoff: a broken node hides reference checks until fixed.
+    final j = counterProject();
+    ((j['flows'] as List)[0] as Map)['to'] = 'nowhere';
+    ((j['screens'] as List)[0] as Map)['root'] = {'type': 'nope', 'id': 'q'};
+    final r = parseProject(j);
+    expect(r.issues.map((i) => i.message).join('|'), isNot(contains('nowhere')));
+  });
+}
