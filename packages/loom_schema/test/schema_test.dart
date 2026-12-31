@@ -283,6 +283,69 @@ void main() {
     expect(r.issues.single.message, contains('UpperCamelCase'));
   });
 
+  Map<String, Object?> withMotion(List<Object?> motion) {
+    final j = counterProject();
+    ((j['screens'] as List)[0] as Map)['motion'] = motion;
+    return j;
+  }
+
+  test('motion items parse with defaults and overrides', () {
+    final r = parseProject(withMotion([
+      {'id': 'm1', 'node': 't1', 'property': 'fade'},
+      {
+        'id': 'm2',
+        'node': 'b1',
+        'property': 'slideUp',
+        'startMs': 120,
+        'durationMs': 600,
+        'curve': 'linear',
+      },
+    ]));
+    expect(r.issues, isEmpty);
+    final motion = r.project!.screens.first.motion;
+    expect(motion, hasLength(2));
+    expect(motion[0].durationMs, 400);
+    expect(motion[1].startMs, 120);
+    expect(motion[1].curve, Curve.linear);
+  });
+
+  test('a screen without motion parses with an empty timeline', () {
+    expect(parseProject(counterProject()).project!.screens.first.motion, isEmpty);
+  });
+
+  test('unknown motion property names the path', () {
+    final r = parseProject(withMotion([
+      {'id': 'm1', 'node': 't1', 'property': 'explode'},
+    ]));
+    expect(r.issues.single.path, '/screens/0/motion/0/property');
+  });
+
+  test('motion on a node that does not exist is caught', () {
+    final r = parseProject(withMotion([
+      {'id': 'm1', 'node': 'ghost', 'property': 'fade'},
+    ]));
+    expect(r.issues.single.path, '/screens/0/motion/0/node');
+    expect(r.issues.single.message, contains('no node with id'));
+  });
+
+  test('motion timing bounds and duplicate motion ids report', () {
+    final r = parseProject(withMotion([
+      {'id': 'm1', 'node': 't1', 'property': 'fade', 'startMs': -5},
+    ]));
+    expect(r.issues.single.path, '/screens/0/motion/0/startMs');
+
+    final r2 = parseProject(withMotion([
+      {'id': 'm1', 'node': 't1', 'property': 'fade', 'durationMs': 0},
+    ]));
+    expect(r2.issues.single.path, '/screens/0/motion/0/durationMs');
+
+    final r3 = parseProject(withMotion([
+      {'id': 'm1', 'node': 't1', 'property': 'fade'},
+      {'id': 'm1', 'node': 'b1', 'property': 'scale'},
+    ]));
+    expect(r3.issues.single.message, contains('duplicate motion id'));
+  });
+
   test('a malformed screen does not cascade into a bogus missing-screen error', () {
     // regression: a screen whose root failed to parse used to be dropped,
     // which then made cross-reference checks claim the screen did not exist.

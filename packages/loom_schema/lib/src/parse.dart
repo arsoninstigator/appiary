@@ -108,6 +108,46 @@ class _Parser {
     return Project(name, initial, screens, flows, models);
   }
 
+  Motion? motionItem(Object? json, String path) {
+    final m = obj(json, path);
+    if (m == null) return null;
+    final id = str(m, 'id', path);
+    final nodeRef = str(m, 'node', path);
+    final propName = str(m, 'property', path);
+    if (id == null || nodeRef == null || propName == null) return null;
+    final property =
+        MotionProperty.values.where((p) => p.name == propName).firstOrNull;
+    if (property == null) {
+      err('$path/property',
+          'unknown motion property "$propName" (one of: ${MotionProperty.values.map((p) => p.name).join(', ')})');
+      return null;
+    }
+    var curve = Curve.easeOut;
+    final curveName = str(m, 'curve', path, required: false);
+    if (curveName != null) {
+      final c = Curve.values.where((c) => c.name == curveName).firstOrNull;
+      if (c == null) {
+        err('$path/curve', 'unknown curve "$curveName"');
+      } else {
+        curve = c;
+      }
+    }
+    final start = m['startMs'];
+    if (start != null && (start is! int || start < 0 || start > 10000)) {
+      err('$path/startMs', 'expected an integer 0-10000');
+      return null;
+    }
+    final dur = m['durationMs'];
+    if (dur != null && (dur is! int || dur <= 0 || dur > 10000)) {
+      err('$path/durationMs', 'expected an integer 1-10000');
+      return null;
+    }
+    return Motion(id, nodeRef, property,
+        startMs: start is int ? start : 0,
+        durationMs: dur is int ? dur : 400,
+        curve: curve);
+  }
+
   static const _fieldTypes = {
     'string': FieldType.string,
     'integer': FieldType.integer,
@@ -162,8 +202,19 @@ class _Parser {
       }
     }
     final root = node(m['root'], '$path/root');
+    final motion = <Motion>[];
+    final rawMotion = m['motion'];
+    if (rawMotion != null) {
+      final l = list(rawMotion, '$path/motion');
+      if (l != null) {
+        for (var i = 0; i < l.length; i++) {
+          final mo = motionItem(l[i], '$path/motion/$i');
+          if (mo != null) motion.add(mo);
+        }
+      }
+    }
     if (id == null || root == null) return null;
-    return Screen(id, title, state, root);
+    return Screen(id, title, state, root, motion);
   }
 
   StateVar? stateVar(Object? json, String path) {
@@ -401,6 +452,13 @@ class _Parser {
         stateTypes[s.state[j].name] = s.state[j].type;
       }
       final nodeIds = <String>{};
+      final motionIds = <String>{};
+      for (var j = 0; j < s.motion.length; j++) {
+        final mo = s.motion[j];
+        if (!motionIds.add(mo.id)) {
+          err('/screens/$i/motion/$j/id', 'duplicate motion id "${mo.id}"');
+        }
+      }
       _walk(s.root, '/screens/$i/root', (n, path) {
         if (!nodeIds.add(n.id)) err('$path/id', 'duplicate node id "${n.id}"');
         switch (n) {
@@ -418,6 +476,12 @@ class _Parser {
           default:
         }
       });
+      for (var j = 0; j < s.motion.length; j++) {
+        if (!nodeIds.contains(s.motion[j].node)) {
+          err('/screens/$i/motion/$j/node',
+              'no node with id "${s.motion[j].node}" on this screen');
+        }
+      }
     }
 
     // unreachable screens: reachable = initial + anything a flow leads to,

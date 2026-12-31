@@ -49,6 +49,13 @@ view of the schema, and the schema compiles to a widget tree.
    with a transition per edge. compiles to flutter's own animation system
    (implicit animations, `AnimationController`, page route transitions,
    `Hero`). we do not bundle a third-party animation runtime. **[design]**
+
+   shipped: screen transitions (fade / slide up / slide left with curves and
+   durations on the edge) and per-node entrance timelines (`motion` on a
+   screen: property, startMs, durationMs, curve). a timeline becomes one
+   `AnimationController` with `Interval` curves per item, so sequences and
+   staggers are just start offsets. verified by a widget test that pumps the
+   generated counter and watches opacity go from < 1 to 1.
 4. **backend**: a serverpod project generated from the same schema's data
    models. serverpod models are yaml and it generates a typed dart client, so
    the schema's data section maps onto that directly. **[sourced + design]**

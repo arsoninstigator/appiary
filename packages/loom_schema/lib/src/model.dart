@@ -141,12 +141,37 @@ class FlowEdge {
   const FlowEdge(this.id, this.from, this.to, this.transition);
 }
 
+/// what an entrance animation drives. from/to are implied per property, so
+/// the schema stays small and the generated code stays predictable:
+///  - fade: opacity 0 -> 1
+///  - slideUp: offset y 15% of the widget's size -> 0
+///  - slideLeft: offset x 15% of the widget's size -> 0
+///  - scale: 0.9 -> 1
+enum MotionProperty { fade, slideUp, slideLeft, scale }
+
+/// one entrance animation on one node. a list of these on a screen is a
+/// timeline: startMs offsets give sequences and staggers for free.
+class Motion {
+  final String id;
+  final String node;
+  final MotionProperty property;
+  final int startMs;
+  final int durationMs;
+  final Curve curve;
+  const Motion(this.id, this.node, this.property,
+      {this.startMs = 0, this.durationMs = 400, this.curve = Curve.easeOut});
+}
+
 class Screen {
   final String id;
   final String title;
   final List<StateVar> state;
   final Node root;
-  const Screen(this.id, this.title, this.state, this.root);
+
+  /// entrance timeline, empty when the screen is static.
+  final List<Motion> motion;
+  const Screen(this.id, this.title, this.state, this.root,
+      [this.motion = const []]);
 }
 
 /// field types the backend lane understands. json means "a json string";

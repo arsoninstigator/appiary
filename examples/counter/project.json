@@ -80,7 +80,44 @@
             ]
           }
         ]
-      }
+      },
+      "motion": [
+        {
+          "id": "fadeTitle",
+          "node": "title",
+          "property": "fade",
+          "durationMs": 300
+        },
+        {
+          "id": "popValue",
+          "node": "value",
+          "property": "scale",
+          "startMs": 80,
+          "durationMs": 380,
+          "curve": "easeOut"
+        },
+        {
+          "id": "riseAdd",
+          "node": "add",
+          "property": "slideUp",
+          "startMs": 160,
+          "durationMs": 400
+        },
+        {
+          "id": "fadeReset",
+          "node": "reset",
+          "property": "fade",
+          "startMs": 240,
+          "durationMs": 400
+        },
+        {
+          "id": "fadeAbout",
+          "node": "about",
+          "property": "fade",
+          "startMs": 320,
+          "durationMs": 400
+        }
+      ]
     },
     {
       "id": "about",

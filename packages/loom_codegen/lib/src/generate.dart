@@ -135,6 +135,15 @@ String _screen(Screen s, Map<String, String> names) {
   final cls = names[s.id]!;
   final types = {for (final v in s.state) v.name: v.type};
   final usesNav = _hasNavigate(s.root);
+  final byNode = <String, List<Motion>>{};
+  for (final m in s.motion) {
+    byNode.putIfAbsent(m.node, () => []).add(m);
+  }
+  final total = s.motion.isEmpty
+      ? 0
+      : s.motion
+          .map((m) => m.startMs + m.durationMs)
+          .reduce((a, b) => a > b ? a : b);
   final b = StringBuffer('''
 import 'package:flutter/material.dart';
 ${usesNav ? '\nimport \'../loom/nav.dart\';' : ''}
@@ -145,11 +154,37 @@ class $cls extends StatefulWidget {
   State<$cls> createState() => _${cls}State();
 }
 
-class _${cls}State extends State<$cls> {
+class _${cls}State extends State<$cls>${s.motion.isEmpty ? '' : ' with SingleTickerProviderStateMixin'} {
 ''');
   for (final v in s.state) {
     final t = _dartType(v.type);
     b.writeln('  $t _${v.name} = ${_init(v)};');
+  }
+  if (s.motion.isNotEmpty) {
+    b.writeln('''
+  late final AnimationController _motion =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: $total));''');
+    for (final m in s.motion) {
+      final begin = (m.startMs / total).toStringAsFixed(4);
+      final end = ((m.startMs + m.durationMs) / total).toStringAsFixed(4);
+      b.writeln('''
+  late final Animation<double> _${m.id} = CurvedAnimation(
+    parent: _motion,
+    curve: const Interval($begin, $end, curve: Curves.${m.curve.name}),
+  );''');
+    }
+    b.writeln('''
+  @override
+  void initState() {
+    super.initState();
+    _motion.forward();
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }''');
   }
   b.writeln('');
   b.writeln('''
@@ -157,7 +192,7 @@ class _${cls}State extends State<$cls> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text(${_str(s.title)})),
-      body: ${_node(s.root, 6, types)},
+      body: ${_node(s.root, 6, types, byNode)},
     );
   }
 }
@@ -165,7 +200,50 @@ class _${cls}State extends State<$cls> {
   return b.toString();
 }
 
-String _node(Node n, int indent, Map<String, StateType> types) {
+String _node(Node n, int indent, Map<String, StateType> types,
+    Map<String, List<Motion>> motions) {
+  final body = _nodeBody(n, indent, types, motions);
+  return _wrapMotions(n, body, indent, motions);
+}
+
+/// nest one transition per motion on this node, outermost first.
+String _wrapMotions(Node n, String inner, int indent,
+    Map<String, List<Motion>> motions) {
+  final ms = motions[n.id];
+  if (ms == null || ms.isEmpty) return inner;
+  final pad = ' ' * indent;
+  var out = inner;
+  for (final m in ms.reversed) {
+    out = switch (m.property) {
+      MotionProperty.fade => '''
+FadeTransition(
+$pad  opacity: _${m.id},
+$pad  child: $out,
+$pad)''',
+      MotionProperty.slideUp => '''
+SlideTransition(
+$pad  position: Tween(begin: const Offset(0, 0.15), end: Offset.zero)
+$pad      .animate(_${m.id}),
+$pad  child: $out,
+$pad)''',
+      MotionProperty.slideLeft => '''
+SlideTransition(
+$pad  position: Tween(begin: const Offset(0.15, 0), end: Offset.zero)
+$pad      .animate(_${m.id}),
+$pad  child: $out,
+$pad)''',
+      MotionProperty.scale => '''
+ScaleTransition(
+$pad  scale: Tween(begin: 0.9, end: 1.0).animate(_${m.id}),
+$pad  child: $out,
+$pad)''',
+    };
+  }
+  return out;
+}
+
+String _nodeBody(Node n, int indent, Map<String, StateType> types,
+    Map<String, List<Motion>> motions) {
   final pad = ' ' * indent;
   return switch (n) {
     ColumnNode(:final children, :final gap) => '''
@@ -173,7 +251,7 @@ Column(
 $pad  spacing: ${_num(gap)},
 $pad  crossAxisAlignment: CrossAxisAlignment.stretch,
 $pad  children: [
-${_kids(children, indent, types)},
+${_kids(children, indent, types, motions)},
 $pad  ],
 $pad)''',
     RowNode(:final children, :final gap) => '''
@@ -181,13 +259,13 @@ Row(
 $pad  spacing: ${_num(gap)},
 $pad  mainAxisAlignment: MainAxisAlignment.center,
 $pad  children: [
-${_kids(children, indent, types)},
+${_kids(children, indent, types, motions)},
 $pad  ],
 $pad)''',
     StackNode(:final children) => '''
 Stack(
 $pad  children: [
-${_kids(children, indent, types)},
+${_kids(children, indent, types, motions)},
 $pad  ],
 $pad)''',
     TextNode(:final text, :final size, :final bold, :final color) => '''
@@ -215,7 +293,7 @@ $pad  padding: const EdgeInsets.all(${_num(padding)}),
 $pad  decoration: BoxDecoration(
 ${color == null ? '' : '$pad    color: ${_color(color)},\n'}$pad    borderRadius: BorderRadius.circular(${_num(radius)}),
 $pad  ),
-$pad  child: ${child == null ? 'const SizedBox.shrink()' : _node(child, indent + 2, types)},
+$pad  child: ${child == null ? 'const SizedBox.shrink()' : _node(child, indent + 2, types, motions)},
 $pad)''',
   };
 }
@@ -230,10 +308,13 @@ bool _hasNavigate(Node n) {
   return kids.any(_hasNavigate);
 }
 
-String _kids(List<Node> children, int indent, Map<String, StateType> types) {
+String _kids(List<Node> children, int indent, Map<String, StateType> types,
+    Map<String, List<Motion>> motions) {
   // _node indents its own inner lines; only the first line needs the pad.
   final pad = ' ' * (indent + 4);
-  return children.map((c) => pad + _node(c, indent + 4, types)).join(',\n');
+  return children
+      .map((c) => pad + _node(c, indent + 4, types, motions))
+      .join(',\n');
 }
 
 String _action(Action a, int indent) {

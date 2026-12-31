@@ -15,3 +15,8 @@ echo "== regenerate the example"
 
 echo "== flutter analyze the generated app"
 (cd examples/counter && flutter pub get > /dev/null && flutter analyze)
+
+echo "== widget tests: motion timeline + state under it"
+# --concurrency=1: the test shell segfaults at higher concurrency in
+# constrained containers (seen in the sandbox), not a code problem.
+(cd examples/counter && flutter test --concurrency=1)
