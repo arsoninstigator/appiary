@@ -101,26 +101,41 @@ jobs:
           cd ..
           node scripts/stage-source.js webapp template/www
 
+      - name: 'expo: detect and prebuild'
+        id: expo
+        if: ${{ startsWith(github.event.client_payload.source.mode, 'bundle') }}
+        env:
+          APP_ID: ${{ github.event.client_payload.config.appId }}
+          APP_NAME: ${{ github.event.client_payload.config.appName }}
+        run: |
+          node scripts/prepare-expo.js --dir webapp \
+            --platform "${{ github.event.client_payload.platform }}" \
+            --app-id "$APP_ID" --app-name "$APP_NAME"
+
       - name: 'runtime: declarations (pre-sync)'
         working-directory: template
+        if: steps.expo.outputs.expo != 'true'
         env:
           FCM_JSON: ${{ env.FCM_JSON }}
         run: node scripts/apply-runtime.js pre "${{ github.event.client_payload.platform }}"
 
       - name: 'runtime: sync capacitor project'
         working-directory: template
+        if: steps.expo.outputs.expo != 'true'
         run: |
           npm install
           sh scripts/init-platforms.sh "${{ github.event.client_payload.platform }}"
 
       - name: 'runtime: native patches (post-sync)'
         working-directory: template
+        if: steps.expo.outputs.expo != 'true'
         env:
           FCM_JSON: ${{ env.FCM_JSON }}
         run: node scripts/apply-runtime.js post "${{ github.event.client_payload.platform }}"
 
       - name: set up ruby and fastlane
         uses: ruby/setup-ruby@v1
+        if: steps.expo.outputs.expo != 'true'
         with:
           ruby-version: '3.3'
           bundler-cache: true
@@ -128,10 +143,27 @@ jobs:
 
       - name: 'build and submit (${{ github.event.client_payload.platform }})'
         working-directory: template
+        if: steps.expo.outputs.expo != 'true'
         env:
           RELEASE_TRACK: ${{ github.event.client_payload.config.releaseTrack || '' }}
           ROLLOUT: ${{ github.event.client_payload.config.rollout || '' }}
         run: bundle exec fastlane ${{ github.event.client_payload.platform }} release
+
+      - name: 'expo build: android debug apk'
+        if: steps.expo.outputs.expo == 'true' && github.event.client_payload.platform == 'android'
+        working-directory: webapp/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 'expo build: ios simulator app'
+        if: steps.expo.outputs.expo == 'true' && github.event.client_payload.platform == 'ios'
+        working-directory: webapp/ios
+        run: |
+          pod install
+          xcodebuild -workspace *.xcworkspace -scheme "$(ls -d *.xcodeproj | sed 's/.xcodeproj//')" \
+            -sdk iphonesimulator -configuration Debug \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 
       - name: 'artifact: report the built binary to the dashboard'
         if: ${{ github.event.client_payload.metadata.artifactBase != '' }}
@@ -140,6 +172,9 @@ jobs:
           token='${{ github.event.client_payload.metadata.artifactToken }}'
           job='${{ github.event.client_payload.jobId }}'
           apk='template/android/app/build/outputs/apk/debug/app-debug.apk'
+          if [ "${{ steps.expo.outputs.expo }}" = "true" ]; then
+            apk='webapp/android/app/build/outputs/apk/debug/app-debug.apk'
+          fi
           if [ -f "$apk" ]; then
             curl -sf -X POST -H "x-appiary-job-token: $token" --data-binary "@$apk" "$base/api/jobs/$job/artifact" || echo "::warning::artifact upload failed (dashboard unreachable)"
           else
