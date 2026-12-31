@@ -1,6 +1,13 @@
 # changelog
 
-## unreleased (v1.1)
+## unreleased
+
+- expo lane: ai-builder sources that export react native/expo projects now
+  prebuild their native project (`npx expo prebuild`) with appiary's package
+  id stamped in, instead of being force-fit through capacitor. verified
+  against a real create-expo-app scaffold; capacitor lane is gated so the
+  two never both run. docs/expo.md records the lane and the device-cloud
+  research (revyl, limrun, run cloud, autosana).
 
 - icon/splash generation service: a source square image (>=1024px)
   becomes the full asset tree at intake time - ios appiconset (all

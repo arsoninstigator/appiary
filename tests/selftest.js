@@ -1072,6 +1072,54 @@ await test('34 widgets capability (v1.x): data-not-pixels plugin, self-contained
   assert.ok(!pkg2.devDependencies['appiary-widgets'], 'undeclared widgets must not install the plugin')
 })
 
+
+await test('35 expo lane: detection, identity stamping, prebuild plan, workflow gating', async () => {
+  const { detectExpo, patchAppJson, prebuildPlan, artifactPath } = await import(new URL('../src/expo.js', import.meta.url))
+
+  const files = {
+    '/p/package.json': JSON.stringify({ dependencies: { expo: '~53.0.0', react: '19.0.0' } }),
+    '/p/app.json': JSON.stringify({ expo: { name: 'rork app', slug: 'rork-app' } }),
+    '/bare/package.json': JSON.stringify({ dependencies: { expo: '53', 'react-native': '0.79' } }),
+    '/bare/android/build.gradle': '// native',
+    '/web/package.json': JSON.stringify({ dependencies: { react: '19' } }),
+  }
+  const read = (p) => {
+    if (!(p in files)) throw new Error('ENOENT ' + p)
+    return files[p]
+  }
+
+  assert.equal(detectExpo('/p', read).expo, true, 'expo dep + config = expo project')
+  assert.equal(detectExpo('/bare', read).expo, false, 'bare react-native with native folders and no expo config is not prebuildable')
+  assert.equal(detectExpo('/web', read).expo, false, 'plain web app is not expo')
+  assert.equal(detectExpo('/nope', read).expo, false, 'missing dir is not expo')
+  assert.equal(detectExpo('/web', read).reason.includes('no expo'), true, 'reason says why')
+
+  const patched = JSON.parse(patchAppJson(JSON.stringify({ expo: { name: 'x', slug: 'x', extra: { k: 1 } } }), { appId: 'com.demo.app', appName: 'Demo' }))
+  assert.equal(patched.expo.android.package, 'com.demo.app')
+  assert.equal(patched.expo.ios.bundleIdentifier, 'com.demo.app')
+  assert.equal(patched.expo.name, 'Demo')
+  assert.equal(patched.expo.extra.k, 1, 'unrelated keys survive')
+
+  const plan = prebuildPlan('android')
+  assert.equal(plan.length, 2)
+  assert.equal(plan[1].args.join(' '), 'expo prebuild --platform android --no-install')
+  let threw = false
+  try { prebuildPlan('windows') } catch { threw = true }
+  assert.ok(threw, 'unknown platform rejected')
+
+  assert.ok(artifactPath('android').endsWith('app-debug.apk'))
+  assert.ok(artifactPath('ios').includes('Debug-iphonesimulator'))
+
+  /* workflow: expo lane exists, capacitor lane is gated, artifact path switches */
+  const wf = readFileSync(new URL('../.github/workflows/appiary-build.yml', import.meta.url), 'utf8')
+  assert.ok(wf.includes("id: expo"), 'expo step carries an id for gating')
+  assert.ok(wf.includes("steps.expo.outputs.expo != 'true'"), 'capacitor steps skip on expo sources')
+  assert.ok(wf.includes("webapp/android/app/build/outputs/apk/debug/app-debug.apk"), 'artifact step switches to the expo apk')
+  assert.ok(wf.includes('scripts/prepare-expo.js'), 'workflow runs the expo preparer')
+  const prep = readFileSync(new URL('../scripts/prepare-expo.js', import.meta.url), 'utf8')
+  assert.ok(prep.includes('prebuildPlan'), 'the preparer uses the shared plan, not its own copy of the commands')
+})
+
 console.log(`\n${passed} passed, ${failures.length} failed`)
 if (failures.length > 0) {
   process.exitCode = 1
