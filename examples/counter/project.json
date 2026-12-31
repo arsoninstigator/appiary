@@ -1,0 +1,132 @@
+{
+  "name": "counter",
+  "initialScreen": "home",
+  "screens": [
+    {
+      "id": "home",
+      "title": "counter",
+      "state": [
+        {
+          "name": "count",
+          "type": "integer",
+          "initial": 0
+        },
+        {
+          "name": "greeting",
+          "type": "string",
+          "initial": "tap to count"
+        }
+      ],
+      "root": {
+        "type": "column",
+        "id": "root",
+        "gap": 16,
+        "children": [
+          {
+            "type": "text",
+            "id": "title",
+            "text": {
+              "bind": "greeting"
+            },
+            "size": 18
+          },
+          {
+            "type": "text",
+            "id": "value",
+            "text": {
+              "bind": "count"
+            },
+            "size": 56,
+            "bold": true
+          },
+          {
+            "type": "button",
+            "id": "add",
+            "label": "add one",
+            "onTap": [
+              {
+                "type": "increment",
+                "state": "count",
+                "by": 1
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "reset",
+            "label": "reset",
+            "onTap": [
+              {
+                "type": "setState",
+                "state": "count",
+                "value": 0
+              },
+              {
+                "type": "setState",
+                "state": "greeting",
+                "value": "tap to count"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "about",
+            "label": "about",
+            "onTap": [
+              {
+                "type": "navigate",
+                "flow": "toAbout"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "about",
+      "title": "about",
+      "root": {
+        "type": "column",
+        "id": "aroot",
+        "gap": 12,
+        "children": [
+          {
+            "type": "text",
+            "id": "a1",
+            "text": "built with loom",
+            "size": 24,
+            "bold": true
+          },
+          {
+            "type": "text",
+            "id": "a2",
+            "text": "a schema that compiles to plain dart",
+            "size": 15
+          },
+          {
+            "type": "button",
+            "id": "back",
+            "label": "back",
+            "onTap": [
+              {
+                "type": "back"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "toAbout",
+      "from": "home",
+      "to": "about",
+      "transition": {
+        "kind": "slideUp",
+        "durationMs": 320,
+        "curve": "easeOut"
+      }
+    }
+  ]
+}

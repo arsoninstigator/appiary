@@ -1,0 +1,12 @@
+name: loom_codegen
+description: compiles a loom schema into plain, idiomatic flutter dart.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.0
+dependencies:
+  loom_schema:
+    path: ../loom_schema
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^6.0.0
