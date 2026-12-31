@@ -205,6 +205,84 @@ void main() {
     expect(p, contains('/flows/0/transition/durationMs'));
   });
 
+  Map<String, Object?> withModels(List<Object?> models) => {
+        ...counterProject(),
+        'models': models,
+      };
+
+  test('data models parse with typed fields', () {
+    final r = parseProject(withModels([
+      {
+        'name': 'Todo',
+        'fields': [
+          {'name': 'title', 'type': 'string'},
+          {'name': 'done', 'type': 'boolean'},
+          {'name': 'dueAt', 'type': 'dateTime'},
+        ],
+      },
+    ]));
+    expect(r.issues, isEmpty);
+    final m = r.project!.models.single;
+    expect(m.name, 'Todo');
+    expect(m.fields.map((f) => f.type), [
+      FieldType.string,
+      FieldType.boolean,
+      FieldType.dateTime,
+    ]);
+  });
+
+  test('a project without models still parses (backend is optional)', () {
+    expect(parseProject(counterProject()).project!.models, isEmpty);
+  });
+
+  test('an unknown field type names the exact path', () {
+    final r = parseProject(withModels([
+      {
+        'name': 'Todo',
+        'fields': [
+          {'name': 'title', 'type': 'varchar'},
+        ],
+      },
+    ]));
+    expect(r.issues.single.path, '/models/0/fields/0/type');
+    expect(r.issues.single.message, contains('unknown field type'));
+  });
+
+  test('duplicate model names, duplicate fields and a reserved id all report', () {
+    final r = parseProject(withModels([
+      {
+        'name': 'Todo',
+        'fields': [
+          {'name': 'id', 'type': 'integer'},
+          {'name': 'title', 'type': 'string'},
+          {'name': 'title', 'type': 'string'},
+        ],
+      },
+      {
+        'name': 'Todo',
+        'fields': [
+          {'name': 'x', 'type': 'number'},
+        ],
+      },
+    ]));
+    final paths = r.issues.map((i) => i.path).toList();
+    expect(paths, contains('/models/0/fields/0/name'));
+    expect(paths, contains('/models/0/fields/2/name'));
+    expect(paths, contains('/models/1/name'));
+  });
+
+  test('model names must be UpperCamelCase', () {
+    final r = parseProject(withModels([
+      {
+        'name': 'todo_item',
+        'fields': [
+          {'name': 'x', 'type': 'string'},
+        ],
+      },
+    ]));
+    expect(r.issues.single.message, contains('UpperCamelCase'));
+  });
+
   test('a malformed screen does not cascade into a bogus missing-screen error', () {
     // regression: a screen whose root failed to parse used to be dropped,
     // which then made cross-reference checks claim the screen did not exist.

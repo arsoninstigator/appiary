@@ -93,8 +93,56 @@ class _Parser {
         }
       }
     }
+    final models = <DataModel>[];
+    final rawModels = m['models'];
+    if (rawModels != null) {
+      final l = list(rawModels, '$path/models');
+      if (l != null) {
+        for (var i = 0; i < l.length; i++) {
+          final dm = dataModel(l[i], '$path/models/$i');
+          if (dm != null) models.add(dm);
+        }
+      }
+    }
     if (name == null || initial == null) return null;
-    return Project(name, initial, screens, flows);
+    return Project(name, initial, screens, flows, models);
+  }
+
+  static const _fieldTypes = {
+    'string': FieldType.string,
+    'integer': FieldType.integer,
+    'number': FieldType.number,
+    'boolean': FieldType.boolean,
+    'dateTime': FieldType.dateTime,
+    'json': FieldType.json,
+  };
+
+  DataModel? dataModel(Object? json, String path) {
+    final m = obj(json, path);
+    if (m == null) return null;
+    final name = str(m, 'name', path);
+    final table = str(m, 'table', path, required: false);
+    final fields = <ModelField>[];
+    final rawFields = list(m['fields'], '$path/fields');
+    if (rawFields != null) {
+      if (rawFields.isEmpty) err('$path/fields', 'a model needs at least one field');
+      for (var i = 0; i < rawFields.length; i++) {
+        final fm = obj(rawFields[i], '$path/fields/$i');
+        if (fm == null) continue;
+        final fname = str(fm, 'name', '$path/fields/$i');
+        final rawType = str(fm, 'type', '$path/fields/$i');
+        if (rawType == null) continue;
+        final type = _fieldTypes[rawType];
+        if (type == null) {
+          err('$path/fields/$i/type',
+              'unknown field type "$rawType" (one of: ${_fieldTypes.keys.join(', ')})');
+          continue;
+        }
+        if (fname != null) fields.add(ModelField(fname, type));
+      }
+    }
+    if (name == null) return null;
+    return DataModel(name, table, fields);
   }
 
   Screen? screen(Object? json, String path) {
@@ -299,6 +347,27 @@ class _Parser {
   // ---- cross-reference validation (needs the whole project) ----
 
   void validate(Project p) {
+    final modelNames = <String>{};
+    for (var i = 0; i < p.models.length; i++) {
+      final m = p.models[i];
+      if (!modelNames.add(m.name)) {
+        err('/models/$i/name', 'duplicate model name "${m.name}"');
+      }
+      if (!RegExp(r'^[A-Z][A-Za-z0-9]*$').hasMatch(m.name)) {
+        err('/models/$i/name', 'model names must be UpperCamelCase, e.g. Todo');
+      }
+      final fieldNames = <String>{};
+      for (var j = 0; j < m.fields.length; j++) {
+        final f = m.fields[j];
+        if (f.name == 'id') {
+          err('/models/$i/fields/$j/name',
+              'id is managed by serverpod; do not declare it');
+        }
+        if (!fieldNames.add(f.name)) {
+          err('/models/$i/fields/$j/name', 'duplicate field "${f.name}"');
+        }
+      }
+    }
     final screenIds = <String>{};
     for (var i = 0; i < p.screens.length; i++) {
       if (!screenIds.add(p.screens[i].id)) {

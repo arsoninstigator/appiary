@@ -1,0 +1,70 @@
+{
+  "name": "todo",
+  "initialScreen": "todos",
+  "screens": [
+    {
+      "id": "todos",
+      "title": "todos",
+      "state": [
+        {
+          "name": "draft",
+          "type": "string",
+          "initial": ""
+        }
+      ],
+      "root": {
+        "type": "column",
+        "id": "c1",
+        "gap": 12,
+        "children": [
+          {
+            "type": "text",
+            "id": "t1",
+            "text": "your todos",
+            "size": 24,
+            "bold": true
+          },
+          {
+            "type": "button",
+            "id": "b1",
+            "label": "add a todo",
+            "onTap": [
+              {
+                "type": "setState",
+                "state": "draft",
+                "value": "new todo"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "id": "t2",
+            "text": {
+              "bind": "draft"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "flows": [],
+  "models": [
+    {
+      "name": "Todo",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "done",
+          "type": "boolean"
+        },
+        {
+          "name": "dueAt",
+          "type": "dateTime"
+        }
+      ]
+    }
+  ]
+}

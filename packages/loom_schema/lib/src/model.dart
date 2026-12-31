@@ -149,10 +149,34 @@ class Screen {
   const Screen(this.id, this.title, this.state, this.root);
 }
 
+/// field types the backend lane understands. json means "a json string";
+/// serverpod has no generic json column, so it maps to text.
+enum FieldType { string, integer, number, boolean, dateTime, json }
+
+class ModelField {
+  final String name;
+  final FieldType type;
+  const ModelField(this.name, this.type);
+}
+
+/// a persisted model. becomes a serverpod yaml model plus a crud endpoint.
+class DataModel {
+  final String name;
+
+  /// optional table name override; defaults to the snake_case model name.
+  final String? table;
+  final List<ModelField> fields;
+  const DataModel(this.name, this.table, this.fields);
+}
+
 class Project {
   final String name;
   final String initialScreen;
   final List<Screen> screens;
   final List<FlowEdge> flows;
-  const Project(this.name, this.initialScreen, this.screens, this.flows);
+
+  /// data models, empty when the project has no backend.
+  final List<DataModel> models;
+  const Project(this.name, this.initialScreen, this.screens, this.flows,
+      [this.models = const []]);
 }

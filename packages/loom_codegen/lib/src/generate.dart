@@ -5,6 +5,8 @@ library;
 
 import 'package:loom_schema/loom_schema.dart';
 
+import 'serverpod.dart';
+
 /// a generated project: relative file path -> file contents.
 class GeneratedProject {
   final Map<String, String> files;
@@ -24,6 +26,7 @@ GeneratedProject generate(Project project) {
   files['lib/loom/nav.dart'] = _nav(project, names);
   files['lib/loom/router.dart'] = _router();
   files['lib/main.dart'] = _main(project, names);
+  files.addAll(generateBackend(project));
   return GeneratedProject(files);
 }
 

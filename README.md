@@ -19,7 +19,9 @@ get plain dart you own.
 
 ## status
 
-early. the schema, the validator and the generator are done and tested:
+early. the schema, the validator and the generator are done and tested, and
+the [backend lane](docs/backend.md) generates serverpod models, endpoints
+and client repos that pass a real `serverpod generate` run:
 the counter example generates end to end and passes `flutter analyze` with
 zero issues, which is the bar - generated code has to lint like handwritten
 code. next is the serverpod backend lane, then motion, then the editor

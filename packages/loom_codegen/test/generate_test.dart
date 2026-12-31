@@ -67,6 +67,31 @@ GeneratedProject gen([Map<String, Object?>? j]) {
   return generate(r.project!);
 }
 
+
+Map<String, Object?> withBackend() {
+  final j = counter();
+  j['models'] = [
+    {
+      'name': 'Todo',
+      'fields': [
+        {'name': 'title', 'type': 'string'},
+        {'name': 'done', 'type': 'boolean'},
+        {'name': 'dueAt', 'type': 'dateTime'},
+      ],
+    },
+    {
+      'name': 'Note',
+      'table': 'notes',
+      'fields': [
+        {'name': 'body', 'type': 'string'},
+        {'name': 'weight', 'type': 'number'},
+        {'name': 'meta', 'type': 'json'},
+      ],
+    },
+  ];
+  return j;
+}
+
 void main() {
   test('emits one file per screen plus app, nav and router', () {
     final g = gen();
@@ -128,5 +153,50 @@ void main() {
     final home = gen(j).files['lib/screens/home.dart']!;
     expect(home, contains(r"String _title = 'it\'s \$5';"));
     expect(home, contains('double _ratio = 0.5;'));
+  });
+
+  test('models emit serverpod yaml, endpoints and client repos', () {
+    final g = generate(parseProject(withBackend()).project!);
+    expect(g.files.keys, contains('server/lib/src/models/todo.spy.yaml'));
+    expect(g.files.keys, contains('server/lib/src/endpoints/todo_endpoint.dart'));
+    expect(g.files.keys, contains('lib/loom/data/todo_repo.dart'));
+    expect(g.files.keys, contains('server/lib/src/models/note.spy.yaml'));
+  });
+
+  test('yaml maps every field type to a serverpod dart type', () {
+    final g = generate(parseProject(withBackend()).project!);
+    final yaml = g.files['server/lib/src/models/todo.spy.yaml']!;
+    expect(yaml, contains('class: Todo'));
+    expect(yaml, contains('table: todo'));
+    expect(yaml, contains('title: String'));
+    expect(yaml, contains('done: bool'));
+    expect(yaml, contains('dueAt: DateTime'));
+    final note = g.files['server/lib/src/models/note.spy.yaml']!;
+    expect(note, contains('table: notes'), reason: 'explicit table wins');
+    expect(note, contains('weight: double'));
+    expect(note, contains('meta: String'), reason: 'json stores as text');
+  });
+
+  test('endpoints are real serverpod crud', () {
+    final g = generate(parseProject(withBackend()).project!);
+    final ep = g.files['server/lib/src/endpoints/todo_endpoint.dart']!;
+    expect(ep, contains('class TodoEndpoint extends Endpoint'));
+    expect(ep, contains('Todo.db.find(session)'));
+    expect(ep, contains('Todo.db.insertRow(session, row)'));
+    expect(ep, contains('Todo.db.updateRow(session, row)'));
+    expect(ep, contains('Todo.db.deleteRow(session, row)'));
+  });
+
+  test('client repos call the generated serverpod client', () {
+    final g = generate(parseProject(withBackend()).project!);
+    final repo = g.files['lib/loom/data/todo_repo.dart']!;
+    expect(repo, contains("import 'package:counter_client/counter_client.dart';"));
+    expect(repo, contains('client.todo.list()'));
+    expect(repo, contains('class TodoRepo'));
+  });
+
+  test('a project with no models emits no backend files', () {
+    final g = generate(parseProject(counter()).project!);
+    expect(g.files.keys.where((k) => k.startsWith('server/')), isEmpty);
   });
 }
